@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-
 TOKEN_RE = re.compile(r"[a-z0-9']+")
 
 
@@ -50,43 +49,61 @@ class IntentChatbot:
     def trained(self) -> bool:
         return self.document_count > 0 and bool(self.responses)
 
+    
     def train(self, dataset: dict[str, Any]) -> dict[str, int]:
-        """Fit the model from an intents JSON object."""
-        self.intent_documents.clear()
-        self.token_counts.clear()
-        self.total_tokens.clear()
-        self.responses.clear()
-        self.vocabulary.clear()
-        self.document_count = 0
-
+        """Fit the model without losing the previous model on failure."""
         intents = dataset.get("intents", [])
+
         if not intents:
             raise ValueError("Training data must contain at least one intent")
+
+        # Build the new model separately
+        new_intent_documents: Counter[str] = Counter()
+        new_token_counts: dict[str, Counter[str]] = defaultdict(Counter)
+        new_total_tokens: Counter[str] = Counter()
+        new_responses: dict[str, list[str]] = {}
+        new_vocabulary: set[str] = set()
+        new_document_count = 0
 
         for item in intents:
             tag = str(item["tag"])
             patterns = item.get("patterns", [])
             responses = item.get("responses", [])
+
             if not patterns or not responses:
                 raise ValueError(f"Intent '{tag}' needs patterns and responses")
-            self.responses[tag] = [str(response) for response in responses]
+
+            new_responses[tag] = [str(response) for response in responses]
+
             for pattern in patterns:
                 tokens = tokenize(str(pattern))
+
                 if not tokens:
                     continue
-                self.document_count += 1
-                self.intent_documents[tag] += 1
-                self.token_counts[tag].update(tokens)
-                self.total_tokens[tag] += len(tokens)
-                self.vocabulary.update(tokens)
 
-        if self.document_count == 0:
+                new_document_count += 1
+                new_intent_documents[tag] += 1
+                new_token_counts[tag].update(tokens)
+                new_total_tokens[tag] += len(tokens)
+                new_vocabulary.update(tokens)
+
+        if new_document_count == 0:
             raise ValueError("Training patterns did not contain any words")
+
+        # Replace the old model only after successful training
+        self.intent_documents = new_intent_documents
+        self.token_counts = new_token_counts
+        self.total_tokens = new_total_tokens
+        self.responses = new_responses
+        self.vocabulary = new_vocabulary
+        self.document_count = new_document_count
+
         return {
             "documents": self.document_count,
             "intents": len(self.responses),
             "vocabulary": len(self.vocabulary),
         }
+
 
     def predict(self, message: str) -> Prediction:
         """Return the most likely intent and normalized probability scores."""
