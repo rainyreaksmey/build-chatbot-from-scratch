@@ -41,6 +41,40 @@ class IntentChatbotTests(unittest.TestCase):
             restored = IntentChatbot.load(path)
             self.assertEqual(restored.predict("hello").intent, "greeting")
 
+    
+def test_failed_training_preserves_previous_model(self) -> None:
+    bot = IntentChatbot()
+
+    valid_dataset = {
+        "intents": [
+            {
+                "tag": "greeting",
+                "patterns": ["hello", "hi there"],
+                "responses": ["Hello!"],
+            }
+        ]
+    }
+
+    bot.train(valid_dataset)
+    previous_prediction = bot.predict("hello")
+
+    invalid_dataset = {
+        "intents": [
+            {
+                "tag": "broken",
+                "patterns": ["hello"],
+                "responses": [],
+            }
+        ]
+    }
+
+    with self.assertRaises(ValueError):
+        bot.train(invalid_dataset)
+
+    self.assertTrue(bot.trained)
+    self.assertEqual(bot.predict("hello"), previous_prediction)
+
+
 
 if __name__ == "__main__":
     unittest.main()
